@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { createBridge } from "./bridge.mjs";
+
+function call(listener, path, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const req = { url: path, method };
+    const res = {
+      status: 0,
+      headers: {},
+      writeHead(status, headers) {
+        this.status = status;
+        this.headers = headers;
+      },
+      end(payload) {
+        resolve({
+          status: this.status,
+          headers: this.headers,
+          body: payload ? JSON.parse(payload) : undefined,
+        });
+      },
+    };
+    Promise.resolve(listener(req, res)).catch(reject);
+  });
+}
+
+function bridgeWith(run) {
+  return createBridge({ bin: "sid", run });
+}
+
+describe("library bridge (CLI fallback, read-only)", () => {
+  it("routes search to the CLI with tenant scope", async () => {
+    const calls = [];
+    const listener = bridgeWith(async (argv) => {
+      calls.push(argv);
+      return JSON.stringify({ query: "rust", total: 0, templates: [] });
+    });
+
+    const res = await call(listener, "/templates?q=rust&creator_sid=c1");
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(0);
+    expect(calls[0]).toEqual([
+      "template",
+      "search",
+      "--query",
+      "rust",
+      "--creator-sid",
+      "c1",
+      "--json",
+    ]);
+  });
+
+  it("routes template detail and divisions", async () => {
+    const calls = [];
+    const listener = bridgeWith(async (argv) => {
+      calls.push(argv);
+      if (argv[1] === "get") return JSON.stringify({ id: "t1" });
+      return JSON.stringify({ divisions: ["engineering"] });
+    });
+
+    const detail = await call(listener, "/templates/t1?creator_sid=c1");
+    expect(detail.status).toBe(200);
+    expect(detail.body).toEqual({ id: "t1" });
+
+    const divisions = await call(listener, "/divisions?creator_sid=c1");
+    expect(divisions.body).toEqual({ divisions: ["engineering"] });
+    expect(calls[1]).toEqual(["template", "list-divisions", "--creator-sid", "c1", "--json"]);
+  });
+
+  it("rejects requests without creator_sid", async () => {
+    const listener = bridgeWith(async () => "{}");
+    const res = await call(listener, "/templates?q=rust");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("creator_sid");
+  });
+
+  it("rejects non-GET methods (read-only)", async () => {
+    const listener = bridgeWith(async () => "{}");
+    const res = await call(listener, "/templates?creator_sid=c1", "POST");
+    expect(res.status).toBe(405);
+    expect(res.body.error).toContain("read-only");
+  });
+
+  it("returns 404 for unknown routes", async () => {
+    const listener = bridgeWith(async () => "{}");
+    const res = await call(listener, "/nope?creator_sid=c1");
+    expect(res.status).toBe(404);
+    expect(res.body.error).toContain("no route");
+  });
+
+  it("returns 502 when the CLI fails", async () => {
+    const listener = bridgeWith(async () => {
+      throw new Error("sid CLI crashed");
+    });
+    const res = await call(listener, "/templates?creator_sid=c1");
+    expect(res.status).toBe(502);
+    expect(res.body.error).toContain("sid CLI crashed");
+  });
+
+  it("sets a no-store JSON content type", async () => {
+    const listener = bridgeWith(async () => "{}");
+    const res = await call(listener, "/divisions?creator_sid=c1");
+    expect(res.headers["content-type"]).toContain("application/json");
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+});
