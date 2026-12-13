@@ -1,0 +1,263 @@
+{
+  "generatedFrom": {
+    "sid": "8e1fa0d",
+    "sid-memory-adapters": "0c40c99",
+    "sid-render-adapters": "5e5392c",
+    "sid-saas": "2da9fc6",
+    "sid-asset-gateway": "08caef7",
+    "card-protocol": "b68d2b6"
+  },
+  "templates": [
+    {
+      "id": "card-protocol",
+      "name": "CARD.md Protocol",
+      "division": "identity",
+      "classification": "commercial",
+      "version": "0.2.0",
+      "summary": "Open standard for versioned, hash-chained, agent-readable business identity cards (business-card/0.2).",
+      "manifest": {
+        "templateId": "card-protocol",
+        "version": "0.2.0",
+        "classification": "commercial",
+        "sourceRepositories": [
+          "https://github.com/cryptonomicsed-byte/card-protocol"
+        ],
+        "sourceLicenses": [
+          "MIT"
+        ],
+        "attributionRequirements": [
+          "Retain MIT notice: Copyright (c) 2026 card-protocol contributors"
+        ],
+        "excludedSources": [],
+        "cleanRoomRequirements": [],
+        "capabilityPacks": [
+          "card-protocol",
+          "business-card/0.2"
+        ],
+        "hash": "sha256:68bacbeb779be85f0268fa217bcdcf3d16b4eb5f73992afa1eaa8336b3ded9e5"
+      },
+      "provenance": {
+        "sources": [
+          {
+            "repository": "https://github.com/cryptonomicsed-byte/card-protocol",
+            "license": "MIT",
+            "attribution": "Retain MIT notice: Copyright (c) 2026 card-protocol contributors"
+          }
+        ],
+        "lintVerdict": "pending",
+        "personalRecordsExcluded": true,
+        "notes": "Built from local checkout as a source; its own conformance suite was not run by this seed build. Source checkout card-protocol @ b68d2b6."
+      }
+    },
+    {
+      "id": "sid-asset-gateway",
+      "name": "SID Asset Gateway",
+      "division": "assets",
+      "classification": "commercial",
+      "version": "0.0.1",
+      "summary": "SID asset gateway: Blossom media distribution + Walrus durable archival behind one interface with an explicit addressing mapping layer.",
+      "manifest": {
+        "templateId": "sid-asset-gateway",
+        "version": "0.0.1",
+        "classification": "commercial",
+        "sourceRepositories": [
+          "https://github.com/HelixMain/sid-asset-gateway"
+        ],
+        "sourceLicenses": [
+          "MIT"
+        ],
+        "attributionRequirements": [
+          "Retain MIT notice: Copyright (c) 2026 Bínò ÈL Guà"
+        ],
+        "excludedSources": [],
+        "cleanRoomRequirements": [],
+        "capabilityPacks": [
+          "asset-gateway",
+          "blossom",
+          "walrus"
+        ],
+        "hash": "sha256:77aade54c7967b9180e5cc8ff0c1668362bb6e6f530093146c6aaf07bc66964f"
+      },
+      "provenance": {
+        "sources": [
+          {
+            "repository": "https://github.com/HelixMain/sid-asset-gateway",
+            "license": "MIT",
+            "attribution": "Retain MIT notice: Copyright (c) 2026 Bínò ÈL Guà"
+          }
+        ],
+        "lintVerdict": "pass",
+        "personalRecordsExcluded": true,
+        "notes": "Built from local checkout; test suite 27/27 and typecheck clean at seed build. Source checkout sid-asset-gateway @ 08caef7."
+      }
+    },
+    {
+      "id": "sid-core",
+      "name": "SID Protocol Core",
+      "division": "identity",
+      "classification": "commercial",
+      "version": "0.2.0",
+      "summary": "Sovereign ID (sid/0.1 + sid/0.2): canonicalization, hash chain, SID.md emitter/parser/verifier, birth event.",
+      "manifest": {
+        "templateId": "sid-core",
+        "version": "0.2.0",
+        "classification": "commercial",
+        "sourceRepositories": [
+          "https://github.com/cryptonomicsed-byte/sid"
+        ],
+        "sourceLicenses": [
+          "MIT"
+        ],
+        "attributionRequirements": [
+          "Retain MIT notice: Copyright (c) 2026 card-protocol contributors"
+        ],
+        "excludedSources": [],
+        "cleanRoomRequirements": [],
+        "capabilityPacks": [
+          "sid-core",
+          "sid/0.2",
+          "birth-event"
+        ],
+        "hash": "sha256:cd107731516964327b77ad6c1b263df162f1911436bea01766b53a07094b20eb"
+      },
+      "provenance": {
+        "sources": [
+          {
+            "repository": "https://github.com/cryptonomicsed-byte/sid",
+            "license": "MIT",
+            "attribution": "Retain MIT notice: Copyright (c) 2026 card-protocol contributors"
+          }
+        ],
+        "lintVerdict": "pass",
+        "personalRecordsExcluded": true,
+        "notes": "Built from local checkout; TS tests 24/24 and Python conformance vectors 16/16 at seed build. Source checkout sid @ 8e1fa0d."
+      }
+    },
+    {
+      "id": "sid-memory-adapters",
+      "name": "SID Memory Adapters",
+      "division": "memory",
+      "classification": "commercial",
+      "version": "0.1.0",
+      "summary": "Memory-provider interface and minipae-model adapter for SID (handoff §26): sealed engrams, Merkle roots, sealed locators.",
+      "manifest": {
+        "templateId": "sid-memory-adapters",
+        "version": "0.1.0",
+        "classification": "commercial",
+        "sourceRepositories": [
+          "https://github.com/HelixMain/sid-memory-adapters"
+        ],
+        "sourceLicenses": [
+          "MIT"
+        ],
+        "attributionRequirements": [
+          "Retain MIT notice: Copyright (c) 2026 card-protocol contributors"
+        ],
+        "excludedSources": [],
+        "cleanRoomRequirements": [],
+        "capabilityPacks": [
+          "memory-provider",
+          "minipae-adapter",
+          "sid-draft"
+        ],
+        "hash": "sha256:a7184be39986b84aa056f9d500e6d6c6a49a7587828b03a275420e2e373d8dc4"
+      },
+      "provenance": {
+        "sources": [
+          {
+            "repository": "https://github.com/HelixMain/sid-memory-adapters",
+            "license": "MIT",
+            "attribution": "Retain MIT notice: Copyright (c) 2026 card-protocol contributors"
+          }
+        ],
+        "lintVerdict": "pass",
+        "personalRecordsExcluded": true,
+        "notes": "Built from local checkout; adapter/draft test suite 12/12 at seed build. Source checkout sid-memory-adapters @ 0c40c99."
+      }
+    },
+    {
+      "id": "sid-render-adapters",
+      "name": "SID Render Adapters",
+      "division": "rendering",
+      "classification": "commercial",
+      "version": "0.1.0a1",
+      "summary": "Renderer translation layers for SID characters: canonical genome in, model input out, plus the consistency benchmark harness.",
+      "manifest": {
+        "templateId": "sid-render-adapters",
+        "version": "0.1.0a1",
+        "classification": "commercial",
+        "sourceRepositories": [
+          "https://github.com/HelixMain/sid-render-adapters"
+        ],
+        "sourceLicenses": [
+          "MIT"
+        ],
+        "attributionRequirements": [
+          "Retain MIT notice: Copyright (c) 2026 SID contributors"
+        ],
+        "excludedSources": [],
+        "cleanRoomRequirements": [],
+        "capabilityPacks": [
+          "render-adapters",
+          "genome-contract/1.0",
+          "flux-adapter"
+        ],
+        "hash": "sha256:9061107ae2988a5644fbd6dd975a9a1f9af4aaa91e7fb97ccf2b569a33aeb77f"
+      },
+      "provenance": {
+        "sources": [
+          {
+            "repository": "https://github.com/HelixMain/sid-render-adapters",
+            "license": "MIT",
+            "attribution": "Retain MIT notice: Copyright (c) 2026 SID contributors"
+          }
+        ],
+        "lintVerdict": "pass",
+        "personalRecordsExcluded": true,
+        "notes": "Built from local checkout; test suite 43/43 at seed build. Source checkout sid-render-adapters @ 5e5392c."
+      }
+    },
+    {
+      "id": "sid-saas",
+      "name": "SID SaaS",
+      "division": "application",
+      "classification": "commercial",
+      "version": "0.0.1",
+      "summary": "SID commercial application — read-only Phase 4 slice (template search, detail, provenance) with fixture-backed CLI + bridge.",
+      "manifest": {
+        "templateId": "sid-saas",
+        "version": "0.0.1",
+        "classification": "commercial",
+        "sourceRepositories": [
+          "https://github.com/HelixMain/sid-saas"
+        ],
+        "sourceLicenses": [
+          "MIT"
+        ],
+        "attributionRequirements": [
+          "MIT per package.json licence field (no LICENSE file in repo at seed build)"
+        ],
+        "excludedSources": [],
+        "cleanRoomRequirements": [],
+        "capabilityPacks": [
+          "saas-ui",
+          "template-library-cli",
+          "library-bridge"
+        ],
+        "hash": "sha256:122b436591beccb5d088eb0761751f0d1cf9c41f0747254eafd47593371aea90"
+      },
+      "provenance": {
+        "sources": [
+          {
+            "repository": "https://github.com/HelixMain/sid-saas",
+            "license": "MIT",
+            "attribution": "MIT per package.json licence field (no LICENSE file in repo at seed build)"
+          }
+        ],
+        "lintVerdict": "pass",
+        "personalRecordsExcluded": true,
+        "notes": "Built from local checkout; LICENSE not present in repo — MIT taken from package.json licence field. Source checkout sid-saas @ 2da9fc6."
+      }
+    }
+  ]
+}

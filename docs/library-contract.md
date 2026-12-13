@@ -49,6 +49,14 @@ without it); unknown ids exit 1 with `{ "error": ... }` on stderr. The
 index rebuild (`template rebuild-index`) is deterministic: records sorted
 by id, fingerprint = sha256 of the stable-JSON index (§21 acceptance).
 
+A different index can be loaded with `--index <path>` or `SID_TEMPLATE_INDEX`
+(JSON array of TemplateDetail, or `{templates: [...]}`; an optional
+`creatorSid` scopes it, omission = public catalog). The shipped default
+remains the EXAMPLE fixtures; `server/seed/real-templates.json` is the real
+seed built from the HelixMain SID repos + card-protocol by
+`server/build-real-seed.mjs` (real names/versions, MIT provenance, sha256
+manifest hashes recomputed at build).
+
 ```
 sid template search [--query q] [--classification c] [--division d] \
     --creator-sid <sid> --json

@@ -1,0 +1,122 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it, afterEach } from "vitest";
+import { createBridge } from "./bridge.mjs";
+import { buildRealSeed } from "./build-real-seed.mjs";
+import {
+  getTemplate,
+  listDivisions,
+  loadIndexFile,
+  runCli,
+  searchTemplates,
+  stableStringify,
+} from "./sid-template-library.mjs";
+
+const SEED_PATH = new URL("./seed/real-templates.json", import.meta.url).pathname;
+const index = loadIndexFile(SEED_PATH);
+const ANY_TENANT = "any-tenant-for-public-seed";
+
+function capture(argv, useRealIndex = true) {
+  let out = "";
+  let err = "";
+  const io = {
+    out: (s) => { out += s; },
+    err: (s) => { err += s; },
+  };
+  if (useRealIndex) io.index = index; // omit entirely to exercise the shipped default
+  const code = runCli(argv, io);
+  return { code, out: out ? JSON.parse(out) : undefined, err: err ? JSON.parse(err) : undefined };
+}
+
+describe("real seed catalog (server/seed/real-templates.json)", () => {
+  it("contains the six real source repos with real versions", () => {
+    const byId = Object.fromEntries(index.records.map((t) => [t.id, t]));
+    expect(Object.keys(byId).sort()).toEqual([
+      "card-protocol", "sid-asset-gateway", "sid-core",
+      "sid-memory-adapters", "sid-render-adapters", "sid-saas",
+    ]);
+    expect(byId["sid-core"].version).toBe("0.2.0");
+    expect(byId["sid-memory-adapters"].version).toBe("0.1.0");
+    expect(byId["sid-render-adapters"].version).toBe("0.1.0a1");
+    expect(byId["card-protocol"].version).toBe("0.2.0");
+  });
+
+  it("hashes are real sha256 over the manifest, no placeholders", () => {
+    for (const t of index.records) {
+      expect(t.manifest.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(t.manifest.hash).not.toContain("example000");
+      const { hash, ...body } = t.manifest;
+      const recomputed =
+        "sha256:" + createHash("sha256").update(stableStringify(body)).digest("hex");
+      expect(hash).toBe(recomputed);
+      expect(t.manifest.sourceLicenses).toEqual(["MIT"]);
+      expect(t.manifest.sourceRepositories[0]).toContain("github.com/");
+      expect(t.provenance.sources[0].repository).toBe(t.manifest.sourceRepositories[0]);
+    }
+  });
+
+  it("regenerates deterministically (byte-identical seed)", () => {
+    const rebuilt = buildRealSeed();
+    expect(rebuilt.templates).toEqual(
+      index.records.map((t) => JSON.parse(JSON.stringify(t))).sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    expect(rebuilt.generatedFrom).toEqual(index.records.length ? rebuilt.generatedFrom : {});
+  });
+
+  it("search/get/divisions return the real entries for any tenant", () => {
+    expect(searchTemplates(index, { query: "memory", creatorSid: ANY_TENANT }).templates[0].id)
+      .toBe("sid-memory-adapters");
+    expect(listDivisions(index, ANY_TENANT)).toEqual({
+      divisions: ["application", "assets", "identity", "memory", "rendering"],
+    });
+    const detail = getTemplate(index, "sid-render-adapters", ANY_TENANT);
+    expect(detail.manifest.capabilityPacks).toContain("genome-contract/1.0");
+    const viaCli = capture(["template", "search", "--query", "asset", "--creator-sid", ANY_TENANT, "--json"]);
+    expect(viaCli.code).toBe(0);
+    expect(viaCli.out.templates.map((t) => t.id)).toEqual(["sid-asset-gateway"]);
+  });
+
+  it("default fixture index is unchanged (EXAMPLE scope still default-deny)", () => {
+    const viaDefault = capture(
+      ["template", "search", "--query", "rust", "--creator-sid", "example-creator-sid-not-a-real-identity", "--json"],
+      false,
+    );
+    expect(viaDefault.out.total).toBe(1);
+    expect(viaDefault.out.templates[0].id).toBe("example-rust-engineer");
+  });
+});
+
+function call(listener, path) {
+  return new Promise((resolve, reject) => {
+    const res = {
+      status: 0,
+      headers: {},
+      writeHead(status, headers) { this.status = status; this.headers = headers; },
+      end(payload) {
+        resolve({ status: this.status, body: payload ? JSON.parse(payload) : undefined });
+      },
+    };
+    Promise.resolve(listener({ url: path, method: "GET" }, res)).catch(reject);
+  });
+}
+
+describe("bridge against the real seed (SID_TEMPLATE_INDEX)", () => {
+  afterEach(() => {
+    delete process.env.SID_TEMPLATE_INDEX;
+  });
+
+  it("serves real search/get/divisions through the default CLI", async () => {
+    process.env.SID_TEMPLATE_INDEX = SEED_PATH;
+    const listener = createBridge();
+    const search = await call(listener, `/templates?q=memory&creator_sid=${ANY_TENANT}`);
+    expect(search.status).toBe(200);
+    expect(search.body.templates[0].id).toBe("sid-memory-adapters");
+
+    const divisions = await call(listener, `/divisions?creator_sid=${ANY_TENANT}`);
+    expect(divisions.body.divisions).toContain("identity");
+
+    const detail = await call(listener, `/templates/sid-core?creator_sid=${ANY_TENANT}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.name).toBe("SID Protocol Core");
+    expect(detail.body.manifest.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+});

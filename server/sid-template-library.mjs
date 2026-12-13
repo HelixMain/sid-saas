@@ -11,13 +11,20 @@
  *   template provenance <id> --creator-sid <sid> --json
  *   template rebuild-index --json        (deterministic index fingerprint)
  *
- * Fixture-backed index: EXAMPLE records only (server/fixtures.mjs), scoped
- * to EXAMPLE_CREATOR_SID exactly like the web fixture client — any other
- * tenant sees nothing (default-deny). Agents can search and read; nothing
- * here mints, instantiates, approves or writes.
+ * Default index: EXAMPLE fixture records (server/fixtures.mjs), scoped to
+ * EXAMPLE_CREATOR_SID exactly like the web fixture client — any other
+ * tenant sees nothing (default-deny). A different index can be loaded with
+ * `--index <path>` or the SID_TEMPLATE_INDEX env var (JSON: an array of
+ * TemplateDetail, or {"templates": [...]}); such a file may declare
+ * "creatorSid" to scope it, or omit it for a public catalog readable by
+ * any tenant that presents a --creator-sid. server/seed/real-templates.json
+ * is the real HelixMain seed (build: server/build-real-seed.mjs);
+ * the shipped default stays the fixtures so baseline tests stay green.
+ * Agents can search and read; nothing here mints or writes.
  */
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { EXAMPLE_CREATOR_SID, FIXTURES } from "./fixtures.mjs";
 
 export class CliError extends Error {
@@ -44,16 +51,35 @@ export function stableStringify(value) {
  * sorted, fingerprint = sha256 of the stable-JSON index. Rebuilding from
  * the same fixtures always yields the same index and fingerprint.
  */
-export function buildIndex(fixtures = FIXTURES) {
+export function buildIndex(fixtures = FIXTURES, opts = {}) {
   const records = [...fixtures].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const divisions = [...new Set(records.map((t) => t.division))].sort();
   const body = { records, divisions };
   const fingerprint = createHash("sha256").update(stableStringify(body)).digest("hex");
-  return { records, divisions, fingerprint };
+  // scopeSid: only this tenant may read the index. Default (fixtures) is
+  // the EXAMPLE tenant; a loaded file may set its own or null (public).
+  const scopeSid = opts.scopeSid !== undefined ? opts.scopeSid : EXAMPLE_CREATOR_SID;
+  return { records, divisions, fingerprint, scopeSid };
+}
+
+/** Load an index file (array of TemplateDetail, or {"templates": [...]}). */
+export function loadIndexFile(path) {
+  let data;
+  try {
+    data = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw new CliError(`cannot load template index ${path}: ${e.message}`, 2);
+  }
+  const records = Array.isArray(data) ? data : data?.templates;
+  if (!Array.isArray(records) || records.some((t) => !t || typeof t.id !== "string")) {
+    throw new CliError(`template index ${path} must be an array of records or { templates: [...] }`, 2);
+  }
+  const scopeSid = data && !Array.isArray(data) && "creatorSid" in data ? data.creatorSid : null;
+  return buildIndex(records, { scopeSid });
 }
 
 function scopedRecords(index, creatorSid) {
-  if (creatorSid !== EXAMPLE_CREATOR_SID) return [];
+  if (index.scopeSid && creatorSid !== index.scopeSid) return [];
   return index.records;
 }
 
@@ -121,7 +147,7 @@ function parseFlags(args) {
 export function runCli(argv, io = {}) {
   const out = io.out ?? ((s) => process.stdout.write(s));
   const err = io.err ?? ((s) => process.stderr.write(s));
-  const index = io.index ?? buildIndex();
+  let index = io.index ?? buildIndex(); // --index/env override applied after flag parsing
   try {
     if (argv[0] !== "template" || !argv[1]) {
       throw new CliError(`usage: sid template <search|get|list-divisions|provenance|rebuild-index> --creator-sid <sid> --json`, 2);
@@ -130,6 +156,10 @@ export function runCli(argv, io = {}) {
     const { flags, positional } = parseFlags(argv.slice(2));
     const creatorSid = flags["creator-sid"] ?? "";
     if (!creatorSid) throw new CliError("--creator-sid is required", 2);
+    if (!io.index) {
+      const indexPath = flags.index ?? process.env.SID_TEMPLATE_INDEX;
+      if (indexPath) index = loadIndexFile(indexPath);
+    }
 
     let result;
     if (command === "search") {

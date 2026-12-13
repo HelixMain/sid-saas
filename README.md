@@ -23,7 +23,9 @@ src/data/                  LibraryClient port: fixture | http(± CLI bridge)
 src/app/                   hash router, pages, presentational components
 server/cliContract.mjs     CLI argv for sid-template-library (§21)
 server/sid-template-library.mjs  fixture-backed CLI (default for the bridge)
-server/fixtures.mjs        EXAMPLE fixture index for that CLI
+server/fixtures.mjs        EXAMPLE fixture index for that CLI (shipped default)
+server/seed/real-templates.json  REAL seed index (HelixMain SID repos + card-protocol)
+server/build-real-seed.mjs regenerates the real seed from sibling checkouts
 server/bridge.mjs          read-only REST bridge that shells out to the CLI
 docs/library-contract.md   proposed API contract (coordination document)
 ```
