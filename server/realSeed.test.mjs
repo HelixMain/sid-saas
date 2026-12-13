@@ -59,7 +59,12 @@ describe("real seed catalog (server/seed/real-templates.json)", () => {
     expect(rebuilt.templates).toEqual(
       index.records.map((t) => JSON.parse(JSON.stringify(t))).sort((a, b) => a.id.localeCompare(b.id)),
     );
-    expect(rebuilt.generatedFrom).toEqual(index.records.length ? rebuilt.generatedFrom : {});
+    // Byte-stable across sid-saas HEAD moves: no volatile @<head> anywhere,
+    // and generatedFrom never pins sid-saas itself (it cannot contain the
+    // hash of the commit carrying this file).
+    expect(rebuilt.generatedFrom).not.toHaveProperty("sid-saas");
+    expect(JSON.stringify(rebuilt)).not.toMatch(/@ [0-9a-f]{7,40}\b/);
+    expect(rebuilt.generatedFrom["sid"]).toMatch(/^[0-9a-f]+$/);
   });
 
   it("search/get/divisions return the real entries for any tenant", () => {

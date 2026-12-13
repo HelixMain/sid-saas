@@ -12,8 +12,15 @@
  * and every manifest `hash` is sha256 over the stable-JSON manifest with
  * the hash field excluded — no placeholder hashes.
  *
- * Deterministic: rerunning at the same checkout heads rewrites the
- * identical file. Usage: node server/build-real-seed.mjs
+ * Deterministic and HEAD-stable: rerunning rewrites the identical file,
+ * including across sid-saas's own commits. The seed is content-addressed
+ * by each manifest's sha256 (the pin that matters); provenance notes carry
+ * no volatile `@<head>`, and `generatedFrom` omits sid-saas itself — a seed
+ * file committed inside sid-saas can never embed the hash of the commit
+ * that contains it (that embedded its predecessor 2da9fc6 and broke on
+ * the very commit that landed it). Other repos' heads are recorded in
+ * `generatedFrom` only.
+ * Usage: node server/build-real-seed.mjs
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -120,7 +127,8 @@ export function buildRealSeed() {
     const repoPath = join(reposDir, spec.dir);
     const version = repoVersion(repoPath, spec.versionPath);
     const { license, attribution } = licenseInfo(repoPath, spec.dir);
-    generatedFrom[spec.dir] = headOf(repoPath);
+    // Self-reference guard: never pin sid-saas's own HEAD (see header).
+    if (spec.dir !== "sid-saas") generatedFrom[spec.dir] = headOf(repoPath);
     const manifest = {
       templateId: spec.id,
       version,
@@ -146,7 +154,7 @@ export function buildRealSeed() {
         sources: [{ repository: spec.repository, license, attribution }],
         lintVerdict: spec.lintVerdict,
         personalRecordsExcluded: true,
-        notes: `${spec.notes} Source checkout ${spec.dir} @ ${generatedFrom[spec.dir]}.`,
+        notes: `${spec.notes} Source checkout ${spec.dir}.`,
       },
     });
   }

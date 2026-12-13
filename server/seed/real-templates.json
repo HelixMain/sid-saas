@@ -3,7 +3,6 @@
     "sid": "8e1fa0d",
     "sid-memory-adapters": "0c40c99",
     "sid-render-adapters": "5e5392c",
-    "sid-saas": "2da9fc6",
     "sid-asset-gateway": "08caef7",
     "card-protocol": "b68d2b6"
   },
@@ -46,7 +45,7 @@
         ],
         "lintVerdict": "pending",
         "personalRecordsExcluded": true,
-        "notes": "Built from local checkout as a source; its own conformance suite was not run by this seed build. Source checkout card-protocol @ b68d2b6."
+        "notes": "Built from local checkout as a source; its own conformance suite was not run by this seed build. Source checkout card-protocol."
       }
     },
     {
@@ -88,7 +87,7 @@
         ],
         "lintVerdict": "pass",
         "personalRecordsExcluded": true,
-        "notes": "Built from local checkout; test suite 27/27 and typecheck clean at seed build. Source checkout sid-asset-gateway @ 08caef7."
+        "notes": "Built from local checkout; test suite 27/27 and typecheck clean at seed build. Source checkout sid-asset-gateway."
       }
     },
     {
@@ -130,7 +129,7 @@
         ],
         "lintVerdict": "pass",
         "personalRecordsExcluded": true,
-        "notes": "Built from local checkout; TS tests 24/24 and Python conformance vectors 16/16 at seed build. Source checkout sid @ 8e1fa0d."
+        "notes": "Built from local checkout; TS tests 24/24 and Python conformance vectors 16/16 at seed build. Source checkout sid."
       }
     },
     {
@@ -172,7 +171,7 @@
         ],
         "lintVerdict": "pass",
         "personalRecordsExcluded": true,
-        "notes": "Built from local checkout; adapter/draft test suite 12/12 at seed build. Source checkout sid-memory-adapters @ 0c40c99."
+        "notes": "Built from local checkout; adapter/draft test suite 12/12 at seed build. Source checkout sid-memory-adapters."
       }
     },
     {
@@ -214,7 +213,7 @@
         ],
         "lintVerdict": "pass",
         "personalRecordsExcluded": true,
-        "notes": "Built from local checkout; test suite 43/43 at seed build. Source checkout sid-render-adapters @ 5e5392c."
+        "notes": "Built from local checkout; test suite 43/43 at seed build. Source checkout sid-render-adapters."
       }
     },
     {
@@ -256,7 +255,7 @@
         ],
         "lintVerdict": "pass",
         "personalRecordsExcluded": true,
-        "notes": "Built from local checkout; LICENSE not present in repo — MIT taken from package.json licence field. Source checkout sid-saas @ 2da9fc6."
+        "notes": "Built from local checkout; LICENSE not present in repo — MIT taken from package.json licence field. Source checkout sid-saas."
       }
     }
   ]
