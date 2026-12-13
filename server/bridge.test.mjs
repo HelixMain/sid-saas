@@ -66,6 +66,20 @@ describe("library bridge (CLI fallback, read-only)", () => {
     expect(calls[1]).toEqual(["template", "list-divisions", "--creator-sid", "c1", "--json"]);
   });
 
+  it("routes provenance to the CLI", async () => {
+    const calls = [];
+    const listener = bridgeWith(async (argv) => {
+      calls.push(argv);
+      return JSON.stringify({ templateId: "t1", provenance: { lintVerdict: "pass" } });
+    });
+    const res = await call(listener, "/templates/t1/provenance?creator_sid=c1");
+    expect(res.status).toBe(200);
+    expect(res.body.templateId).toBe("t1");
+    expect(calls[0]).toEqual([
+      "template", "provenance", "t1", "--creator-sid", "c1", "--json",
+    ]);
+  });
+
   it("rejects requests without creator_sid", async () => {
     const listener = bridgeWith(async () => "{}");
     const res = await call(listener, "/templates?q=rust");

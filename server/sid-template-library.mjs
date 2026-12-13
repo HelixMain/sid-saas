@@ -9,6 +9,7 @@
  *   template get <id> --creator-sid <sid> --json
  *   template list-divisions --creator-sid <sid> --json
  *   template provenance <id> --creator-sid <sid> --json
+ *   template validate --creator-sid <sid> --json      (exit 1 if any manifest/provenance error)
  *   template rebuild-index --json        (deterministic index fingerprint)
  *
  * Default index: EXAMPLE fixture records (server/fixtures.mjs), scoped to
@@ -121,6 +122,76 @@ export function listDivisions(index, creatorSid) {
   return { divisions: [...divisions].sort() };
 }
 
+const MANIFEST_ARRAY_FIELDS = [
+  "sourceRepositories", "sourceLicenses", "attributionRequirements",
+  "excludedSources", "cleanRoomRequirements", "capabilityPacks",
+];
+
+/**
+ * Validate every scoped record against the §16 manifest / §17 provenance
+ * shapes, including recomputing manifest.hash (sha256 over the stable-JSON
+ * manifest with the hash field excluded — the build-real-seed formula).
+ * Placeholder hashes (e.g. the EXAMPLE fixtures) fail honestly.
+ * Returns { checked, valid, errors: [{ id, errors: string[] }] }.
+ */
+export function validateTemplates(index, creatorSid) {
+  const records = scopedRecords(index, creatorSid);
+  const errors = [];
+  const seen = new Set();
+  const check = (id, msgs, cond, msg) => { if (!cond) msgs.push(msg); };
+  for (const t of records) {
+    const msgs = [];
+    const id = typeof t?.id === "string" && t.id ? t.id : "(missing id)";
+    if (seen.has(t?.id)) msgs.push(`duplicate template id: ${id}`);
+    seen.add(t?.id);
+    check(id, msgs, typeof t?.name === "string" && !!t.name, "name must be a non-empty string");
+    check(id, msgs, typeof t?.division === "string" && !!t.division, "division must be a non-empty string");
+    check(id, msgs, typeof t?.version === "string" && !!t.version, "version must be a non-empty string");
+    check(id, msgs, ["commercial", "personal"].includes(t?.classification),
+      'classification must be "commercial" or "personal"');
+    const m = t?.manifest;
+    if (!m || typeof m !== "object") {
+      msgs.push("manifest is required");
+    } else {
+      check(id, msgs, m.templateId === t.id, "manifest.templateId must equal id");
+      check(id, msgs, m.version === t.version, "manifest.version must equal version");
+      check(id, msgs, m.classification === t.classification, "manifest.classification must equal classification");
+      for (const f of MANIFEST_ARRAY_FIELDS) {
+        check(id, msgs, Array.isArray(m[f]) && m[f].every((x) => typeof x === "string"),
+          `manifest.${f} must be an array of strings`);
+      }
+      check(id, msgs, Array.isArray(m.sourceRepositories) && m.sourceRepositories.length > 0,
+        "manifest.sourceRepositories must be non-empty");
+      check(id, msgs, Array.isArray(m.sourceLicenses) && m.sourceLicenses.length > 0,
+        "manifest.sourceLicenses must be non-empty");
+      if (typeof m.hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(m.hash)) {
+        msgs.push("manifest.hash must be sha256:<64 lowercase hex>");
+      } else {
+        const { hash, ...body } = m;
+        const recomputed = "sha256:" + createHash("sha256").update(stableStringify(body)).digest("hex");
+        check(id, msgs, hash === recomputed, "manifest.hash does not recompute over the manifest");
+      }
+    }
+    const prov = t?.provenance;
+    if (!prov || typeof prov !== "object") {
+      msgs.push("provenance is required");
+    } else {
+      check(id, msgs, Array.isArray(prov.sources) && prov.sources.length > 0 &&
+        prov.sources.every((x) => typeof x?.repository === "string" && !!x.repository &&
+          typeof x?.license === "string" && !!x.license),
+        "provenance.sources must be non-empty {repository, license} entries");
+      check(id, msgs, ["pass", "fail", "pending"].includes(prov.lintVerdict),
+        'provenance.lintVerdict must be "pass" | "fail" | "pending"');
+      check(id, msgs, typeof prov.personalRecordsExcluded === "boolean",
+        "provenance.personalRecordsExcluded must be boolean");
+      check(id, msgs, t.classification !== "personal" || prov.personalRecordsExcluded === true,
+        "personal templates must record personalRecordsExcluded=true");
+    }
+    if (msgs.length) errors.push({ id, errors: msgs });
+  }
+  return { checked: records.length, valid: errors.length === 0, errors };
+}
+
 export function getProvenance(index, id, creatorSid) {
   const found = getTemplate(index, id, creatorSid);
   return { templateId: found.id, provenance: found.provenance };
@@ -177,6 +248,10 @@ export function runCli(argv, io = {}) {
     } else if (command === "provenance") {
       if (!positional[0]) throw new CliError("template provenance requires an id", 2);
       result = getProvenance(index, positional[0], creatorSid);
+    } else if (command === "validate") {
+      result = validateTemplates(index, creatorSid);
+      out(JSON.stringify(result) + "\n");
+      return result.valid ? 0 : 1;
     } else if (command === "rebuild-index") {
       result = { records: index.records.length, divisions: index.divisions, fingerprint: index.fingerprint };
     } else {

@@ -9,6 +9,7 @@ import {
   runCli,
   searchTemplates,
   stableStringify,
+  validateTemplates,
 } from "./sid-template-library.mjs";
 
 const SEED_PATH = new URL("./seed/real-templates.json", import.meta.url).pathname;
@@ -80,6 +81,13 @@ describe("real seed catalog (server/seed/real-templates.json)", () => {
     expect(viaCli.out.templates.map((t) => t.id)).toEqual(["sid-asset-gateway"]);
   });
 
+  it("validate passes the real seed and flags fixture placeholder hashes", () => {
+    expect(validateTemplates(index, ANY_TENANT)).toEqual({ checked: 6, valid: true, errors: [] });
+    const viaCli = capture(["template", "validate", "--creator-sid", ANY_TENANT, "--json"]);
+    expect(viaCli.code).toBe(0);
+    expect(viaCli.out.valid).toBe(true);
+  });
+
   it("default fixture index is unchanged (EXAMPLE scope still default-deny)", () => {
     const viaDefault = capture(
       ["template", "search", "--query", "rust", "--creator-sid", "example-creator-sid-not-a-real-identity", "--json"],
@@ -123,5 +131,12 @@ describe("bridge against the real seed (SID_TEMPLATE_INDEX)", () => {
     expect(detail.status).toBe(200);
     expect(detail.body.name).toBe("SID Protocol Core");
     expect(detail.body.manifest.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+    const provenance = await call(listener, `/templates/sid-core/provenance?creator_sid=${ANY_TENANT}`);
+    expect(provenance.status).toBe(200);
+    expect(provenance.body.templateId).toBe("sid-core");
+    expect(provenance.body.provenance.sources[0].repository).toBe(
+      "https://github.com/cryptonomicsed-byte/sid",
+    );
   });
 });

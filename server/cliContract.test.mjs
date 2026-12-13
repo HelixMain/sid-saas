@@ -3,6 +3,7 @@ import {
   buildGetArgv,
   buildListDivisionsArgv,
   buildProvenanceArgv,
+  buildValidateArgv,
   buildSearchArgv,
   parseJsonOutput,
 } from "./cliContract.mjs";
@@ -57,6 +58,12 @@ describe("cli contract (proposed argv for sid-template-library)", () => {
       "--creator-sid",
       "c1",
       "--json",
+    ]);
+  });
+
+  it("builds a validate command", () => {
+    expect(buildValidateArgv("c1")).toEqual([
+      "template", "validate", "--creator-sid", "c1", "--json",
     ]);
   });
 

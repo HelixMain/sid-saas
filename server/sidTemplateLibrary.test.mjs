@@ -8,6 +8,7 @@ import {
   listDivisions,
   runCli,
   searchTemplates,
+  validateTemplates,
 } from "./sid-template-library.mjs";
 
 const SID = EXAMPLE_CREATOR_SID;
@@ -69,6 +70,18 @@ describe("sid-template-library CLI (fixture-backed)", () => {
     ]);
     const prov = capture(["template", "provenance", "example-rust-engineer", "--creator-sid", SID, "--json"]);
     expect(prov.out.templateId).toBe("example-rust-engineer");
+  });
+
+  it("validate flags the EXAMPLE fixture placeholder hashes honestly", () => {
+    const report = validateTemplates(index, SID);
+    expect(report.checked).toBe(3);
+    expect(report.valid).toBe(false);
+    expect(report.errors.map((e) => e.id).sort()).toEqual([
+      "example-data-analyst", "example-personal-companion", "example-rust-engineer",
+    ]);
+    const viaCli = capture(["template", "validate", "--creator-sid", SID, "--json"]);
+    expect(viaCli.code).toBe(1);
+    expect(viaCli.out.valid).toBe(false);
   });
 
   it("requires --creator-sid and reports unknown ids", () => {

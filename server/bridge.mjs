@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildGetArgv,
   buildListDivisionsArgv,
+  buildProvenanceArgv,
   buildSearchArgv,
   parseJsonOutput,
 } from "./cliContract.mjs";
@@ -81,6 +82,14 @@ export function createBridge(opts = {}) {
 
       if (url.pathname === "/divisions") {
         const out = parseJsonOutput(await run(buildListDivisionsArgv(creatorSid)));
+        send(res, 200, out);
+        return;
+      }
+
+      const provenanceMatch = url.pathname.match(/^\/templates\/([^/]+)\/provenance$/);
+      if (provenanceMatch) {
+        const id = decodeURIComponent(provenanceMatch[1]);
+        const out = parseJsonOutput(await run(buildProvenanceArgv(id, creatorSid)));
         send(res, 200, out);
         return;
       }
