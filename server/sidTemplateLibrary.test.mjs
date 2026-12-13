@@ -9,6 +9,7 @@ import {
   runCli,
   searchTemplates,
   validateTemplates,
+  commercialPublishingGate,
 } from "./sid-template-library.mjs";
 
 const SID = EXAMPLE_CREATOR_SID;
@@ -82,6 +83,22 @@ describe("sid-template-library CLI (fixture-backed)", () => {
     const viaCli = capture(["template", "validate", "--creator-sid", SID, "--json"]);
     expect(viaCli.code).toBe(1);
     expect(viaCli.out.valid).toBe(false);
+  });
+
+  it("publishing gate blocks fixture templates (placeholder hashes) and unknown ids", () => {
+    const gate = commercialPublishingGate(index, "example-rust-engineer", SID);
+    expect(gate.publishable).toBe(false);
+    expect(gate.reasons.join(" ")).toContain("manifest.hash");
+    const missing = commercialPublishingGate(index, "nope", SID);
+    expect(missing).toEqual({
+      templateId: "nope", publishable: false, reasons: ["template not found in scope"],
+    });
+    const viaCli = capture([
+      "template", "publishing-gate", "example-rust-engineer",
+      "--creator-sid", SID, "--json",
+    ]);
+    expect(viaCli.code).toBe(1);
+    expect(viaCli.out.publishable).toBe(false);
   });
 
   it("requires --creator-sid and reports unknown ids", () => {

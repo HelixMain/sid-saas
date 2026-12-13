@@ -80,6 +80,20 @@ describe("library bridge (CLI fallback, read-only)", () => {
     ]);
   });
 
+  it("routes the publishing gate to the CLI", async () => {
+    const calls = [];
+    const listener = bridgeWith(async (argv) => {
+      calls.push(argv);
+      return JSON.stringify({ templateId: "t1", publishable: false, reasons: ["lint"] });
+    });
+    const res = await call(listener, "/templates/t1/publishing-gate?creator_sid=c1");
+    expect(res.status).toBe(200);
+    expect(res.body.publishable).toBe(false);
+    expect(calls[0]).toEqual([
+      "template", "publishing-gate", "t1", "--creator-sid", "c1", "--json",
+    ]);
+  });
+
   it("rejects requests without creator_sid", async () => {
     const listener = bridgeWith(async () => "{}");
     const res = await call(listener, "/templates?q=rust");

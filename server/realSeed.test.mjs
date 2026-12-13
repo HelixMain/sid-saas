@@ -10,6 +10,7 @@ import {
   searchTemplates,
   stableStringify,
   validateTemplates,
+  commercialPublishingGate,
 } from "./sid-template-library.mjs";
 
 const SEED_PATH = new URL("./seed/real-templates.json", import.meta.url).pathname;
@@ -88,6 +89,15 @@ describe("real seed catalog (server/seed/real-templates.json)", () => {
     expect(viaCli.out.valid).toBe(true);
   });
 
+  it("publishing gate: sid-core publishable, card-protocol blocked on lint", () => {
+    expect(commercialPublishingGate(index, "sid-core", ANY_TENANT)).toEqual({
+      templateId: "sid-core", publishable: true, reasons: [],
+    });
+    const blocked = commercialPublishingGate(index, "card-protocol", ANY_TENANT);
+    expect(blocked.publishable).toBe(false);
+    expect(blocked.reasons.join(" ")).toContain("pass lint");
+  });
+
   it("default fixture index is unchanged (EXAMPLE scope still default-deny)", () => {
     const viaDefault = capture(
       ["template", "search", "--query", "rust", "--creator-sid", "example-creator-sid-not-a-real-identity", "--json"],
@@ -138,5 +148,10 @@ describe("bridge against the real seed (SID_TEMPLATE_INDEX)", () => {
     expect(provenance.body.provenance.sources[0].repository).toBe(
       "https://github.com/cryptonomicsed-byte/sid",
     );
+
+    const gate = await call(listener, `/templates/card-protocol/publishing-gate?creator_sid=${ANY_TENANT}`);
+    expect(gate.status).toBe(200);
+    expect(gate.body.publishable).toBe(false);
+    expect(gate.body.reasons.join(" ")).toContain("pass lint");
   });
 });

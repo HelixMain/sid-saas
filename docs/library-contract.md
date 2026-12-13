@@ -21,6 +21,7 @@ All requests carry the tenant scope. The web client sends it as a
 | GET | `/templates` | `q`, `classification`, `division`, `creator_sid` | `{ query, total, templates: TemplateSummary[] }` |
 | GET | `/templates/:id` | `creator_sid` | `TemplateDetail` (summary + `manifest` + `provenance`) |
 | GET | `/templates/:id/provenance` | `creator_sid` | `{ templateId, provenance }` (CLI `template provenance`) |
+| GET | `/templates/:id/publishing-gate` | `creator_sid` | `{ templateId, publishable, reasons[] }` — Phase 6 commercial publishing gate (§25): validates, requires lint `pass` + personal records excluded; evaluates only, publishes nothing |
 | GET | `/divisions` | `creator_sid` | `{ divisions: string[] }` |
 
 - 400 if `creator_sid` is missing; 404 for unknown template; other errors as
@@ -65,6 +66,7 @@ sid template get <id> --creator-sid <sid> --json
 sid template list-divisions --creator-sid <sid> --json
 sid template provenance <id> --creator-sid <sid> --json
 sid template validate --creator-sid <sid> --json
+sid template publishing-gate <id> --creator-sid <sid> --json
 ```
 
 `validate` (§21 manifest validation, bulk-import gate): checks every scoped

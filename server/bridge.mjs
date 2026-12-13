@@ -17,6 +17,7 @@ import {
   buildGetArgv,
   buildListDivisionsArgv,
   buildProvenanceArgv,
+  buildPublishingGateArgv,
   buildSearchArgv,
   parseJsonOutput,
 } from "./cliContract.mjs";
@@ -28,7 +29,13 @@ function defaultRun(bin) {
   return (argv) =>
     new Promise((resolve, reject) => {
       execFile(bin, argv, { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-        if (err) reject(new Error(`${bin} ${argv[0] ?? ""} failed: ${stderr || err.message}`));
+        if (err) {
+          // Preserve stdout: gate/validate commands exit nonzero with a
+          // valid JSON verdict on stdout (blocked != bridge failure).
+          const failure = new Error(`${bin} ${argv[0] ?? ""} failed: ${stderr || err.message}`);
+          failure.stdout = stdout;
+          reject(failure);
+        }
         else resolve(stdout);
       });
     });
@@ -83,6 +90,21 @@ export function createBridge(opts = {}) {
       if (url.pathname === "/divisions") {
         const out = parseJsonOutput(await run(buildListDivisionsArgv(creatorSid)));
         send(res, 200, out);
+        return;
+      }
+
+      const gateMatch = url.pathname.match(/^\/templates\/([^/]+)\/publishing-gate$/);
+      if (gateMatch) {
+        const id = decodeURIComponent(gateMatch[1]);
+        let raw;
+        try {
+          raw = await run(buildPublishingGateArgv(id, creatorSid));
+        } catch (err) {
+          // Blocked gate: CLI exits 1 with the verdict JSON on stdout.
+          if (err?.stdout) raw = err.stdout;
+          else throw err;
+        }
+        send(res, 200, parseJsonOutput(raw));
         return;
       }
 

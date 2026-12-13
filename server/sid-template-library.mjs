@@ -10,6 +10,7 @@
  *   template list-divisions --creator-sid <sid> --json
  *   template provenance <id> --creator-sid <sid> --json
  *   template validate --creator-sid <sid> --json      (exit 1 if any manifest/provenance error)
+ *   template publishing-gate <id> --creator-sid <sid> --json  (Phase 6: exit 1 unless publishable)
  *   template rebuild-index --json        (deterministic index fingerprint)
  *
  * Default index: EXAMPLE fixture records (server/fixtures.mjs), scoped to
@@ -192,6 +193,36 @@ export function validateTemplates(index, creatorSid) {
   return { checked: records.length, valid: errors.length === 0, errors };
 }
 
+/**
+ * Commercial publishing gate (handoff §25: "The commercial publishing gate
+ * must enforce synthetic-content disclosure"; §47 "Commercial variants
+ * pass lint"). Pure check over existing record fields — no new schema:
+ * a commercial template is publishable only when it validates (§16/§17,
+ * hash recomputed), its provenance lint verdict is "pass", and personal
+ * records are excluded. Anything else blocks with explicit reasons;
+ * the gate never publishes anything itself (§51: no minting/publishing
+ * without authorization — this only *evaluates* publishability).
+ */
+export function commercialPublishingGate(index, id, creatorSid) {
+  const found = scopedRecords(index, creatorSid).find((t) => t.id === id);
+  if (!found) {
+    return { templateId: id, publishable: false, reasons: ["template not found in scope"] };
+  }
+  const reasons = [];
+  if (found.classification !== "commercial") {
+    reasons.push("publishing gate applies to commercial templates only");
+  }
+  const report = validateTemplates(index, creatorSid);
+  for (const e of report.errors.filter((x) => x.id === id)) reasons.push(...e.errors);
+  if (found.provenance?.lintVerdict !== "pass") {
+    reasons.push("commercial variants must pass lint (provenance.lintVerdict must be \"pass\")");
+  }
+  if (found.provenance?.personalRecordsExcluded !== true) {
+    reasons.push("personal records must be excluded for commercial publishing");
+  }
+  return { templateId: id, publishable: reasons.length === 0, reasons };
+}
+
 export function getProvenance(index, id, creatorSid) {
   const found = getTemplate(index, id, creatorSid);
   return { templateId: found.id, provenance: found.provenance };
@@ -248,6 +279,11 @@ export function runCli(argv, io = {}) {
     } else if (command === "provenance") {
       if (!positional[0]) throw new CliError("template provenance requires an id", 2);
       result = getProvenance(index, positional[0], creatorSid);
+    } else if (command === "publishing-gate") {
+      if (!positional[0]) throw new CliError("template publishing-gate requires an id", 2);
+      result = commercialPublishingGate(index, positional[0], creatorSid);
+      out(JSON.stringify(result) + "\n");
+      return result.publishable ? 0 : 1;
     } else if (command === "validate") {
       result = validateTemplates(index, creatorSid);
       out(JSON.stringify(result) + "\n");

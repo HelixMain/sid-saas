@@ -37,6 +37,11 @@ export function buildValidateArgv(creatorSid) {
   return ["template", "validate", "--creator-sid", creatorSid, "--json"];
 }
 
+/** @param {string} id @param {string} creatorSid */
+export function buildPublishingGateArgv(id, creatorSid) {
+  return ["template", "publishing-gate", id, "--creator-sid", creatorSid, "--json"];
+}
+
 /** @param {string} stdout @returns {unknown} */
 export function parseJsonOutput(stdout) {
   const trimmed = stdout.trim();
