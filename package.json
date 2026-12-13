@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "bridge": "node server/bridge.mjs"
+    "bridge": "node server/bridge.mjs",
+    "library-cli": "node server/sid-template-library.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

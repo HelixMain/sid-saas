@@ -21,8 +21,10 @@ library — search, template detail, provenance view.
 src/domain/types.ts        domain types (§16 manifest + provenance shape)
 src/data/                  LibraryClient port: fixture | http(± CLI bridge)
 src/app/                   hash router, pages, presentational components
-server/cliContract.mjs     proposed CLI argv for sid-template-library (§21)
-server/bridge.mjs          read-only REST bridge that shells out to that CLI
+server/cliContract.mjs     CLI argv for sid-template-library (§21)
+server/sid-template-library.mjs  fixture-backed CLI (default for the bridge)
+server/fixtures.mjs        EXAMPLE fixture index for that CLI
+server/bridge.mjs          read-only REST bridge that shells out to the CLI
 docs/library-contract.md   proposed API contract (coordination document)
 ```
 
@@ -42,7 +44,7 @@ npm run dev       # fixture mode (EXAMPLE data) on http://localhost:5173
 |---|---|---|
 | `fixture` (default) | library not built yet | EXAMPLE records, scoped to `EXAMPLE_CREATOR_SID` |
 | `http` → library API | `sid-template-library` REST is up | `VITE_SID_LIBRARY_API_BASE` points at it |
-| `http` → bridge | only the library CLI exists | `npm run bridge` (default port 8787) serves the REST shape by shelling to `sid` |
+| `http` → bridge | always (in-repo CLI) | `npm run bridge` (default port 8787) serves the REST shape by shelling to the fixture-backed `server/sid-template-library.mjs` (`SID_CLI_BIN` overrides) |
 
 ```sh
 VITE_SID_LIBRARY_MODE=http \

@@ -12,6 +12,7 @@
 
 import http from "node:http";
 import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   buildGetArgv,
   buildListDivisionsArgv,
@@ -46,7 +47,10 @@ function send(res, status, body) {
  * @returns {import("node:http").RequestListener}
  */
 export function createBridge(opts = {}) {
-  const bin = opts.bin ?? process.env.SID_CLI_BIN ?? "sid";
+  // Default CLI: the in-repo fixture-backed sid-template-library
+  // (server/sid-template-library.mjs, executable). SID_CLI_BIN overrides.
+  const defaultBin = fileURLToPath(new URL("./sid-template-library.mjs", import.meta.url));
+  const bin = opts.bin ?? process.env.SID_CLI_BIN ?? defaultBin;
   const run = opts.run ?? defaultRun(bin);
 
   return async (req, res) => {

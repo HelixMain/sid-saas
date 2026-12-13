@@ -1,7 +1,12 @@
 # sid-template-library contract (proposed)
 
-Status: **proposal for coordination** — `sid-template-library` does not exist
-yet (GitHub verified read-only 2026-12-07). `sid-saas` consumes this shape
+Status: **proposal for coordination** for the REST shape — the CLI side is
+now built in-repo: `server/sid-template-library.mjs` is a fixture-backed
+implementation of the CLI below (EXAMPLE records, tenant-scoped, JSON on
+stdout), and `server/bridge.mjs` defaults `SID_CLI_BIN` to it so the bridge
+works end-to-end against fixtures. When the real `sid-template-library`
+binary lands, point `SID_CLI_BIN` at it; only the fixture data source in
+`server/fixtures.mjs` should need to change. `sid-saas` consumes this shape
 through `src/data/httpLibraryClient.ts`; the CLI argv lives in
 `server/cliContract.mjs`. If the library steward lands a different shape, those
 two files are the only places `sid-saas` must change.
@@ -38,8 +43,11 @@ TemplateDetail  = TemplateSummary + {
 
 ## CLI (fallback when no API is up)
 
-Proposed argv (per §21 CLI responsibilities: search, get, list divisions,
-inspect provenance), JSON on stdout:
+Implemented argv (per §21 CLI responsibilities: search, get, list divisions,
+inspect provenance), JSON on stdout. `--creator-sid` is required (exit 2
+without it); unknown ids exit 1 with `{ "error": ... }` on stderr. The
+index rebuild (`template rebuild-index`) is deterministic: records sorted
+by id, fingerprint = sha256 of the stable-JSON index (§21 acceptance).
 
 ```
 sid template search [--query q] [--classification c] [--division d] \
@@ -50,7 +58,8 @@ sid template provenance <id> --creator-sid <sid> --json
 ```
 
 `server/bridge.mjs` maps the REST table onto these commands
-(`SID_CLI_BIN` selects the binary, default `sid`).
+(`SID_CLI_BIN` selects the binary; default is the in-repo
+`server/sid-template-library.mjs`).
 
 ## Acceptance both sides must keep (§21)
 
