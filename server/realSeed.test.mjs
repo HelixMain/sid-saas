@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, afterEach } from "vitest";
 import { createBridge } from "./bridge.mjs";
-import { buildRealSeed } from "./build-real-seed.mjs";
+import { buildRealSeed, missingSiblingCheckouts } from "./build-real-seed.mjs";
 import {
   getTemplate,
   listDivisions,
@@ -56,7 +56,14 @@ describe("real seed catalog (server/seed/real-templates.json)", () => {
     }
   });
 
-  it("regenerates deterministically (byte-identical seed)", () => {
+  // Clean standalone checkout: the sibling source checkouts this test rebuilds
+  // from are absent, so skip by name instead of dying on ENOENT (see
+  // missingSiblingCheckouts). In the shared workspace siblings exist and the
+  // byte-identical assertion runs for real.
+  const missingSiblings = missingSiblingCheckouts();
+  it.skipIf(missingSiblings.length > 0)(
+    "regenerates deterministically (byte-identical seed)",
+    () => {
     const rebuilt = buildRealSeed();
     expect(rebuilt.templates).toEqual(
       index.records.map((t) => JSON.parse(JSON.stringify(t))).sort((a, b) => a.id.localeCompare(b.id)),
@@ -67,6 +74,13 @@ describe("real seed catalog (server/seed/real-templates.json)", () => {
     expect(rebuilt.generatedFrom).not.toHaveProperty("sid-saas");
     expect(JSON.stringify(rebuilt)).not.toMatch(/@ [0-9a-f]{7,40}\b/);
     expect(rebuilt.generatedFrom["sid"]).toMatch(/^[0-9a-f]+$/);
+    },
+  );
+
+  it("names the sibling checkouts a seed rebuild needs", () => {
+    const missing = missingSiblingCheckouts();
+    expect(Array.isArray(missing)).toBe(true);
+    for (const dir of missing) expect(typeof dir).toBe("string");
   });
 
   it("search/get/divisions return the real entries for any tenant", () => {

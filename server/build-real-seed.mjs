@@ -24,7 +24,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stableStringify } from "./sid-template-library.mjs";
@@ -118,6 +118,26 @@ function licenseInfo(repoPath, dir) {
 
 function headOf(repoPath) {
   return execFileSync("git", ["-C", repoPath, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+}
+
+/**
+ * Rebuilding the seed reads the sibling checkouts (versions, licences and, for
+ * `generatedFrom`, each repo's HEAD via git). A clean standalone checkout of
+ * sid-saas has none of that, so callers can ask first and skip by name instead
+ * of failing with an ENOENT/`not a git repository` that looks like a real bug.
+ * Returns the dirs that are missing or lack git metadata (empty = rebuildable).
+ */
+export function missingSiblingCheckouts() {
+  const missing = [];
+  for (const spec of REPOS) {
+    const repoPath = join(reposDir, spec.dir);
+    const hasVersionFile = existsSync(join(repoPath, spec.versionPath));
+    const hasGit = existsSync(join(repoPath, ".git"));
+    // sid-saas itself is never read for `generatedFrom`, but its version and
+    // licence still come from its own checkout.
+    if (!hasVersionFile || (spec.dir !== "sid-saas" && !hasGit)) missing.push(spec.dir);
+  }
+  return missing;
 }
 
 export function buildRealSeed() {
