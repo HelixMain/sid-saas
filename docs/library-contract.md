@@ -49,6 +49,7 @@ recorded so it is a choice, not an omission.
 | GET | `/templates/:id` | `creator_sid` | `TemplateDetail` (summary + `manifest` + `provenance`) |
 | GET | `/templates/:id/provenance` | `creator_sid` | `{ templateId, provenance }` (CLI `template provenance`) |
 | GET | `/templates/:id/publishing-gate` | `creator_sid` | `{ templateId, publishable, reasons[] }` — Phase 6 commercial publishing gate (§25): validates, requires lint `pass` + personal records excluded; evaluates only, publishes nothing |
+| GET | `/audit` | bearer token (owner-only; no `creator_sid`) | `{ count, entries[] }` — the append-only decision log |
 | GET | `/divisions` | `creator_sid` | `{ divisions: string[] }` |
 
 - 400 if `creator_sid` is missing; 401 for a missing/wrong bridge token; 403
@@ -112,3 +113,13 @@ the real seed passes.
 - Searching "Rust" returns the single approved Rust template with provenance.
 - Rebuilding the index is deterministic.
 - Agents can search and read but cannot mint themselves.
+
+## Decision log
+
+With `SID_BRIDGE_AUDIT_LOG` set, the bridge appends one JSON line per decision:
+`seq`, `at`, `allow`/`refuse`, the named code (`read.allowed`,
+`unauthorized.token`, `unauthorized.tenant-scope`, `method.not-get`,
+`audit.read`), `surface`, `tenant` and a note. `GET /audit` is the owner-only
+listing: it needs a configured bearer token even on loopback, and the read is
+recorded too. An unwritable log answers `503` instead of serving the request,
+and no token or body text is written.

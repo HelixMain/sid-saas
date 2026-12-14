@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createBridge, parseScopes } from "./bridge.mjs";
+import { createAuditLog } from "./audit.mjs";
 
 function call(listener, path, method = "GET", extra = {}) {
   return new Promise((resolve, reject) => {
@@ -306,5 +310,148 @@ describe("bridge tenant scoping (§13)", () => {
       return "";
     })();
     expect(err).not.toContain("tok");
+  });
+});
+
+describe("bridge decision log (§13)", () => {
+  const TOKEN = "audit-bridge-token-not-a-real-secret";
+  const scopes = { [TOKEN]: ["sid_creator-a"] };
+
+  function withLog(runWith) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sid-bridge-audit-"));
+    const file = path.join(dir, "decisions.jsonl");
+    const audit = createAuditLog({ path: file });
+    const listener = createBridge({
+      bin: "sid",
+      scopes,
+      audit,
+      run: async (argv) => JSON.stringify({ templates: [], argv }),
+    });
+    return { listener, file, runWith };
+  }
+
+  function entries(file) {
+    return fs
+      .readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line.trim())
+      .map((line) => JSON.parse(line));
+  }
+
+  it("records one allow with the tenant, and never the token", async () => {
+    const { listener, file } = withLog();
+    const res = await call(listener, "/templates?creator_sid=sid_creator-a", "GET", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(200);
+    const log = entries(file);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      seq: 1,
+      decision: "allow",
+      code: "read.allowed",
+      tenant: "sid_creator-a",
+    });
+    expect(fs.readFileSync(file, "utf8")).not.toContain(TOKEN);
+  });
+
+  it("a refused token leaves exactly one entry with no secret text", async () => {
+    const { listener, file } = withLog();
+    const res = await call(listener, "/templates?creator_sid=sid_creator-a", "GET", {
+      headers: { authorization: "Bearer not-a-real-bridge-token" },
+    });
+    expect(res.status).toBe(401);
+    const log = entries(file);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ decision: "refuse", code: "unauthorized.token" });
+    const text = fs.readFileSync(file, "utf8");
+    expect(text).not.toContain("not-a-real-bridge-token");
+    expect(text).not.toContain(TOKEN);
+  });
+
+  it("a tenant-scope refusal records the tenant it tried to reach", async () => {
+    const { listener, file } = withLog();
+    const res = await call(listener, "/templates?creator_sid=sid_creator-b", "GET", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(403);
+    const log = entries(file);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      decision: "refuse",
+      code: "unauthorized.tenant-scope",
+      tenant: "sid_creator-b",
+    });
+  });
+
+  it("refuses the request when the log cannot be written", async () => {
+    const calls = [];
+    const listener = createBridge({
+      bin: "sid",
+      scopes,
+      audit: createAuditLog({ path: path.join(os.tmpdir(), "no-such-dir-xyz", "a.jsonl") }),
+      run: async (argv) => {
+        calls.push(argv);
+        return JSON.stringify({ templates: [] });
+      },
+    });
+    const res = await call(listener, "/templates?creator_sid=sid_creator-a", "GET", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toContain("audit log unavailable");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("the listing is owner-only and returns the recorded decisions", async () => {
+    const { listener, file } = withLog();
+    const anonymous = await call(listener, "/audit");
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.entries).toBeUndefined();
+
+    await call(listener, "/templates?creator_sid=sid_creator-a", "GET", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    const owner = await call(listener, "/audit", "GET", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(owner.status).toBe(200);
+    // The anonymous probe was itself a decision, so it is in the log too.
+    expect(owner.body.count).toBe(2);
+    expect(entries(file).map((e) => e.code)).toEqual([
+      "unauthorized.token",
+      "read.allowed",
+      "audit.read",
+    ]);
+  });
+
+  it("in local no-token mode the listing is still owner-only", async () => {
+    const listener = createBridge({
+      bin: "sid",
+      run: async () => JSON.stringify({ templates: [] }),
+    });
+    const res = await call(listener, "/audit");
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("requires a bridge bearer token");
+    expect(res.body.entries).toBeUndefined();
+  });
+
+  it("sequence numbers continue across a restart of the bridge", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sid-bridge-audit-"));
+    const file = path.join(dir, "decisions.jsonl");
+    const once = async () => {
+      const listener = createBridge({
+        bin: "sid",
+        scopes,
+        audit: createAuditLog({ path: file }),
+        run: async () => JSON.stringify({ divisions: [] }),
+      });
+      await call(listener, "/divisions?creator_sid=sid_creator-a", "GET", {
+        headers: { authorization: `Bearer ${TOKEN}` },
+      });
+    };
+    await once();
+    await once();
+    expect(entries(file).map((e) => e.seq)).toEqual([1, 2]);
   });
 });

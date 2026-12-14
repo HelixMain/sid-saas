@@ -22,6 +22,12 @@
  * scope map, a single token reads every tenant — named as a gap in
  * docs/library-contract.md, not hidden here.
  *
+ * Audit: with SID_BRIDGE_AUDIT_LOG set, every allow and every refusal is
+ * appended once to an append-only JSONL log (sequence, decision, named code,
+ * surface, actor, tenant, note) and is readable only through GET /audit with a
+ * configured bearer token. If the log cannot be written the request is refused
+ * with 503 rather than served unlogged. No token or response body is logged.
+ *
  * Rotation: no overlapping second token. The bridge is a loopback dev surface
  * with one shared secret; rotation is restart-with-new-token, and the decision
  * (rather than a two-token window) is recorded in docs/library-contract.md so
@@ -32,6 +38,7 @@ import http from "node:http";
 import { execFile } from "node:child_process";
 import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { createAuditLog } from "./audit.mjs";
 import {
   buildGetArgv,
   buildListDivisionsArgv,
@@ -136,9 +143,38 @@ export function createBridge(opts = {}) {
   // behaviour (any holder reads any tenant), which the authz map names as a gap.
   const scopes = opts.scopes ?? parseScopes(process.env.SID_BRIDGE_TOKEN_SCOPES);
   const scopedTokens = Object.keys(scopes);
+  const audit =
+    opts.audit ??
+    (process.env.SID_BRIDGE_AUDIT_LOG
+      ? createAuditLog({ path: process.env.SID_BRIDGE_AUDIT_LOG })
+      : null);
+
+  /** Append one decision. False means the log refused it: do not serve. */
+  function record(entry) {
+    if (!audit) return true;
+    try {
+      audit.append(entry);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function deny(res, status, body, entry) {
+    if (!record({ decision: "refuse", actor: entry.actor ?? null, tenant: entry.tenant ?? null, ...entry })) {
+      send(res, 503, {
+        error: "audit log unavailable: the request is refused rather than served unlogged",
+      });
+      return;
+    }
+    send(res, status, body);
+  }
 
   return async (req, res) => {
     try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const surface = `${req.method} ${url.pathname}`;
+
       // Access control first: creator_sid selects the tenant, so an
       // unauthenticated remote caller could read another tenant's library.
       const auth = req.headers?.authorization;
@@ -148,53 +184,118 @@ export function createBridge(opts = {}) {
           : "";
 
       let allowedTenants = null;
+      let authenticated = false;
       if (scopedTokens.length > 0) {
         const match = scopedTokens.find((candidate) => tokenMatches(candidate, provided));
         if (!match) {
-          send(res, 401, {
-            error: "unauthorized: a bridge bearer token is required",
+          deny(res, 401, { error: "unauthorized: a bridge bearer token is required" }, {
+            code: "unauthorized.token",
+            surface,
+            note: "no configured scoped token matched",
           });
           return;
         }
         allowedTenants = scopes[match];
+        authenticated = true;
       } else if (token) {
         if (!tokenMatches(token, provided)) {
-          send(res, 401, {
-            error: "unauthorized: a bridge bearer token is required",
+          deny(res, 401, { error: "unauthorized: a bridge bearer token is required" }, {
+            code: "unauthorized.token",
+            surface,
+            note: "the bridge token did not match",
           });
           return;
         }
+        authenticated = true;
       } else {
         // No socket (in-process test call) and loopback peers are local.
         const peer = req.socket?.remoteAddress ?? "";
         if (peer && !LOOPBACK.has(peer)) {
-          send(res, 403, {
-            error:
-              "unauthorized remote peer: set SID_BRIDGE_TOKEN and send 'Authorization: Bearer <token>'",
-          });
+          deny(
+            res,
+            403,
+            {
+              error:
+                "unauthorized remote peer: set SID_BRIDGE_TOKEN and send 'Authorization: Bearer <token>'",
+            },
+            { code: "unauthorized.peer", surface, note: "non-loopback peer without a token" },
+          );
           return;
         }
       }
 
-      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname === "/audit") {
+        // Owner-only: the listing is a decision log, so it needs a token even
+        // on loopback where ordinary reads are local.
+        if (!authenticated) {
+          deny(
+            res,
+            403,
+            { error: "unauthorized: the audit listing requires a bridge bearer token" },
+            { code: "audit.owner-only", surface, note: "loopback read without a token" },
+          );
+          return;
+        }
+        if (req.method !== "GET") {
+          deny(res, 405, { error: "read-only bridge: GET only" }, {
+            code: "method.not-get",
+            surface,
+            note: "write method on the audit listing",
+          });
+          return;
+        }
+        const entries = audit ? audit.read() : [];
+        if (!record({ decision: "allow", code: "audit.read", surface, actor: null, tenant: null })) {
+          send(res, 503, {
+            error: "audit log unavailable: the request is refused rather than served unlogged",
+          });
+          return;
+        }
+        send(res, 200, { count: entries.length, entries });
+        return;
+      }
+
       const creatorSid = url.searchParams.get("creator_sid");
       if (!creatorSid) {
-        send(res, 400, { error: "creator_sid is required" });
+        deny(res, 400, { error: "creator_sid is required" }, {
+          code: "request.creator-sid-missing",
+          surface,
+          note: "no tenant selected",
+        });
         return;
       }
       // A scoped token may only read the tenants it lists. Refused before the
       // CLI runs, so no foreign data is fetched or returned.
       if (allowedTenants && !allowedTenants.includes(creatorSid)) {
-        send(res, 403, {
-          error: `token is not scoped to tenant ${creatorSid}`,
+        deny(res, 403, { error: `token is not scoped to tenant ${creatorSid}` }, {
+          code: "unauthorized.tenant-scope",
+          surface,
+          tenant: creatorSid,
+          note: "creator_sid outside the token scope",
         });
         return;
       }
 
       if (req.method !== "GET") {
-        send(res, 405, { error: "read-only bridge: GET only" });
+        deny(res, 405, { error: "read-only bridge: GET only" }, {
+          code: "method.not-get",
+          surface,
+          tenant: creatorSid,
+          note: "write method on a read route",
+        });
         return;
       }
+
+      /** Record the allow, or refuse to serve it unlogged. */
+      const allow = (note) => {
+        if (record({ decision: "allow", code: "read.allowed", surface, actor: null, tenant: creatorSid, note })) {
+          return true;
+        }
+        send(res, 503, {
+          error: "audit log unavailable: the request is refused rather than served unlogged",
+        });
+        return false;
+      };
 
       if (url.pathname === "/templates") {
         const argv = buildSearchArgv({
@@ -203,12 +304,14 @@ export function createBridge(opts = {}) {
           division: url.searchParams.get("division") ?? "",
           creatorSid,
         });
+        if (!allow("templates.search")) return;
         const out = parseJsonOutput(await run(argv));
         send(res, 200, out);
         return;
       }
 
       if (url.pathname === "/divisions") {
+        if (!allow("divisions.list")) return;
         const out = parseJsonOutput(await run(buildListDivisionsArgv(creatorSid)));
         send(res, 200, out);
         return;
@@ -216,6 +319,7 @@ export function createBridge(opts = {}) {
 
       const gateMatch = url.pathname.match(/^\/templates\/([^/]+)\/publishing-gate$/);
       if (gateMatch) {
+        if (!allow("template.publishing-gate")) return;
         const id = decodeURIComponent(gateMatch[1]);
         let raw;
         try {
@@ -231,6 +335,7 @@ export function createBridge(opts = {}) {
 
       const provenanceMatch = url.pathname.match(/^\/templates\/([^/]+)\/provenance$/);
       if (provenanceMatch) {
+        if (!allow("template.provenance")) return;
         const id = decodeURIComponent(provenanceMatch[1]);
         const out = parseJsonOutput(await run(buildProvenanceArgv(id, creatorSid)));
         send(res, 200, out);
@@ -239,6 +344,7 @@ export function createBridge(opts = {}) {
 
       const detailMatch = url.pathname.match(/^\/templates\/([^/]+)$/);
       if (detailMatch) {
+        if (!allow("template.detail")) return;
         const id = decodeURIComponent(detailMatch[1]);
         const out = parseJsonOutput(await run(buildGetArgv(id, creatorSid)));
         send(res, 200, out);
