@@ -14,6 +14,13 @@ two files are the only places `sid-saas` must change.
 All requests carry the tenant scope. The web client sends it as a
 `creator_sid` query parameter; the CLI takes `--creator-sid <sid>`.
 
+`creator_sid` is **asserted, not authenticated**: it selects a tenant, it does
+not prove a caller may read it. The bridge therefore refuses a non-loopback
+peer unless `SID_BRIDGE_TOKEN` is set and the request carries
+`Authorization: Bearer <token>` (constant-time compare, token never logged);
+with no token configured, only loopback callers are served. Real tenant
+authentication is an open decision (Phase 6) and is not invented here.
+
 ## REST (read-only)
 
 | Method | Path | Query | Response |
@@ -24,8 +31,9 @@ All requests carry the tenant scope. The web client sends it as a
 | GET | `/templates/:id/publishing-gate` | `creator_sid` | `{ templateId, publishable, reasons[] }` — Phase 6 commercial publishing gate (§25): validates, requires lint `pass` + personal records excluded; evaluates only, publishes nothing |
 | GET | `/divisions` | `creator_sid` | `{ divisions: string[] }` |
 
-- 400 if `creator_sid` is missing; 404 for unknown template; other errors as
-  non-2xx JSON `{ "error": string }`.
+- 400 if `creator_sid` is missing; 401 for a missing/wrong bridge token; 403
+  for an unauthenticated non-loopback peer; 404 for unknown template; other
+  errors as non-2xx JSON `{ "error": string }`.
 - No POST/PUT/DELETE: instantiation is gatekeeper-only and not routed here.
 
 ### Shapes (from handoff §16)

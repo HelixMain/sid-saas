@@ -6,12 +6,19 @@
  * library API itself is not up yet (VITE_SID_LIBRARY_MODE=http with
  * VITE_SID_LIBRARY_API_BASE=http://127.0.0.1:8787).
  *
- * No auth, no writes: routes are read-only and every request must carry
- * creator_sid (§21/§35). Instantiation is deliberately not routed here.
+ * No writes: routes are read-only and every request must carry creator_sid
+ * (§21/§35). Instantiation is deliberately not routed here.
+ *
+ * Access control: creator_sid selects the tenant, so this bridge is a
+ * cross-tenant read surface. A remote (non-loopback) peer must present the
+ * bearer token from SID_BRIDGE_TOKEN; without a configured token only
+ * loopback callers are served (the documented local dev path). The token is
+ * compared in constant time and never logged.
  */
 
 import http from "node:http";
 import { execFile } from "node:child_process";
+import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   buildGetArgv,
@@ -41,6 +48,17 @@ function defaultRun(bin) {
     });
 }
 
+/** Constant-time bearer comparison; a length mismatch is a plain false. */
+function tokenMatches(expected, provided) {
+  if (typeof provided !== "string" || provided.length === 0) return false;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
 function send(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -60,9 +78,36 @@ export function createBridge(opts = {}) {
   const defaultBin = fileURLToPath(new URL("./sid-template-library.mjs", import.meta.url));
   const bin = opts.bin ?? process.env.SID_CLI_BIN ?? defaultBin;
   const run = opts.run ?? defaultRun(bin);
+  const token = opts.token ?? process.env.SID_BRIDGE_TOKEN ?? "";
 
   return async (req, res) => {
     try {
+      // Access control first: creator_sid is an asserted tenant, so an
+      // unauthenticated remote caller could read another tenant's library.
+      const auth = req.headers?.authorization;
+      const provided =
+        typeof auth === "string" && auth.startsWith("Bearer ")
+          ? auth.slice("Bearer ".length).trim()
+          : "";
+      if (token) {
+        if (!tokenMatches(token, provided)) {
+          send(res, 401, {
+            error: "unauthorized: a bridge bearer token is required",
+          });
+          return;
+        }
+      } else {
+        // No socket (in-process test call) and loopback peers are local.
+        const peer = req.socket?.remoteAddress ?? "";
+        if (peer && !LOOPBACK.has(peer)) {
+          send(res, 403, {
+            error:
+              "unauthorized remote peer: set SID_BRIDGE_TOKEN and send 'Authorization: Bearer <token>'",
+          });
+          return;
+        }
+      }
+
       const url = new URL(req.url ?? "/", "http://localhost");
       const creatorSid = url.searchParams.get("creator_sid");
       if (!creatorSid) {
@@ -136,7 +181,11 @@ const isMain =
 if (isMain) {
   const port = Number(process.env.PORT ?? 8787);
   const server = http.createServer(createBridge());
+  const tokenConfigured = Boolean(process.env.SID_BRIDGE_TOKEN);
   server.listen(port, "127.0.0.1", () => {
-    process.stdout.write(`library bridge listening on http://127.0.0.1:${port}\n`);
+    process.stdout.write(
+      `library bridge listening on http://127.0.0.1:${port} ` +
+        `(remote callers ${tokenConfigured ? "require a bearer token" : "refused: no SID_BRIDGE_TOKEN set"})\n`,
+    );
   });
 }

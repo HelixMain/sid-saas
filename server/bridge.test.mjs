@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createBridge } from "./bridge.mjs";
 
-function call(listener, path, method = "GET") {
+function call(listener, path, method = "GET", extra = {}) {
   return new Promise((resolve, reject) => {
-    const req = { url: path, method };
+    const req = {
+      url: path,
+      method,
+      headers: extra.headers ?? {},
+      socket: extra.socket ?? { remoteAddress: "127.0.0.1" },
+    };
     const res = {
       status: 0,
       headers: {},
@@ -129,5 +134,74 @@ describe("library bridge (CLI fallback, read-only)", () => {
     const res = await call(listener, "/divisions?creator_sid=c1");
     expect(res.headers["content-type"]).toContain("application/json");
     expect(res.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("library bridge access control (cross-tenant read)", () => {
+  const remote = { socket: { remoteAddress: "203.0.113.7" } };
+
+  it("refuses a non-loopback peer when no token is configured", async () => {
+    let ran = false;
+    const listener = createBridge({
+      bin: "sid",
+      run: async () => {
+        ran = true;
+        return JSON.stringify({ templates: [] });
+      },
+    });
+    const res = await call(listener, "/templates?creator_sid=victim-tenant", "GET", remote);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/SID_BRIDGE_TOKEN/);
+    expect(ran).toBe(false);
+  });
+
+  it("accepts a non-loopback peer with the configured bearer token", async () => {
+    const calls = [];
+    const listener = createBridge({
+      bin: "sid",
+      token: "bridge-token-for-tests",
+      run: async (argv) => {
+        calls.push(argv);
+        return JSON.stringify({ templates: [] });
+      },
+    });
+    const res = await call(listener, "/templates?creator_sid=c1", "GET", {
+      ...remote,
+      headers: { authorization: "Bearer bridge-token-for-tests" },
+    });
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("refuses a wrong token", async () => {
+    const listener = createBridge({
+      bin: "sid",
+      token: "bridge-token-for-tests",
+      run: async () => JSON.stringify({ templates: [] }),
+    });
+    const res = await call(listener, "/templates?creator_sid=c1", "GET", {
+      ...remote,
+      headers: { authorization: "Bearer not-the-token" },
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("requires the token on loopback too once one is configured", async () => {
+    const listener = createBridge({
+      bin: "sid",
+      token: "bridge-token-for-tests",
+      run: async () => JSON.stringify({ templates: [] }),
+    });
+    const res = await call(listener, "/templates?creator_sid=c1");
+    expect(res.status).toBe(401);
+  });
+
+  it("keeps loopback development unauthenticated by default", async () => {
+    const listener = createBridge({
+      bin: "sid",
+      run: async () => JSON.stringify({ templates: [] }),
+    });
+    const res = await call(listener, "/templates?creator_sid=c1");
+    expect(res.status).toBe(200);
   });
 });
