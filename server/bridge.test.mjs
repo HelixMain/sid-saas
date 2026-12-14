@@ -159,7 +159,7 @@ describe("library bridge access control (cross-tenant read)", () => {
     const calls = [];
     const listener = createBridge({
       bin: "sid",
-      token: "bridge-token-for-tests",
+      token: "bridge-token-not-a-real-secret",
       run: async (argv) => {
         calls.push(argv);
         return JSON.stringify({ templates: [] });
@@ -167,7 +167,7 @@ describe("library bridge access control (cross-tenant read)", () => {
     });
     const res = await call(listener, "/templates?creator_sid=c1", "GET", {
       ...remote,
-      headers: { authorization: "Bearer bridge-token-for-tests" },
+      headers: { authorization: "Bearer bridge-token-not-a-real-secret" },
     });
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
@@ -176,7 +176,7 @@ describe("library bridge access control (cross-tenant read)", () => {
   it("refuses a wrong token", async () => {
     const listener = createBridge({
       bin: "sid",
-      token: "bridge-token-for-tests",
+      token: "bridge-token-not-a-real-secret",
       run: async () => JSON.stringify({ templates: [] }),
     });
     const res = await call(listener, "/templates?creator_sid=c1", "GET", {
@@ -189,7 +189,7 @@ describe("library bridge access control (cross-tenant read)", () => {
   it("requires the token on loopback too once one is configured", async () => {
     const listener = createBridge({
       bin: "sid",
-      token: "bridge-token-for-tests",
+      token: "bridge-token-not-a-real-secret",
       run: async () => JSON.stringify({ templates: [] }),
     });
     const res = await call(listener, "/templates?creator_sid=c1");
@@ -280,14 +280,14 @@ describe("bridge tenant scoping (§13)", () => {
     const calls = [];
     const listener = createBridge({
       bin: "sid",
-      token: "single-shared-token",
+      token: "single-shared-token-not-a-real-secret",
       run: async (argv) => {
         calls.push(argv);
         return JSON.stringify({ templates: [] });
       },
     });
     const res = await call(listener, "/templates?creator_sid=sid_creator-b", "GET", {
-      headers: { authorization: "Bearer single-shared-token" },
+      headers: { authorization: "Bearer single-shared-token-not-a-real-secret" },
     });
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
