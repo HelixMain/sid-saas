@@ -56,6 +56,21 @@ describe("real seed catalog (server/seed/real-templates.json)", () => {
     }
   });
 
+  // G1-G9 decision (docs/g1-g9-decision.md): every approved structure entry
+  // carries the merge-bar evidence, and templates are not minted agents.
+  it("every seed entry meets the merge bar and is a template, not an agent", () => {
+    for (const t of index.records) {
+      expect(t.provenance.personalRecordsExcluded).toBe(true);
+      expect(typeof t.provenance.lintVerdict).toBe("string");
+      expect(t.provenance.sources.length).toBeGreaterThan(0);
+      expect(t.manifest.attributionRequirements.length).toBeGreaterThan(0);
+      // no minted-SID identity fields on a template entry
+      expect(t).not.toHaveProperty("acting_hash");
+      expect(t).not.toHaveProperty("previous_hash");
+      expect(t.manifest.templateId).toBe(t.id);
+    }
+  });
+
   // Clean standalone checkout: the sibling source checkouts this test rebuilds
   // from are absent, so skip by name instead of dying on ENOENT (see
   // missingSiblingCheckouts). In the shared workspace siblings exist and the
