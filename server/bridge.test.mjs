@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBridge } from "./bridge.mjs";
+import { createBridge, parseScopes } from "./bridge.mjs";
 
 function call(listener, path, method = "GET", extra = {}) {
   return new Promise((resolve, reject) => {
@@ -203,5 +203,108 @@ describe("library bridge access control (cross-tenant read)", () => {
     });
     const res = await call(listener, "/templates?creator_sid=c1");
     expect(res.status).toBe(200);
+  });
+});
+
+describe("bridge tenant scoping (§13)", () => {
+  const TOKEN_A = "scoped-token-tenant-a-not-a-real-secret";
+  const TOKEN_B = "scoped-token-tenant-b-not-a-real-secret";
+  const scopes = { [TOKEN_A]: ["sid_creator-a"], [TOKEN_B]: ["sid_creator-b"] };
+
+  function scopedBridge(calls = []) {
+    return createBridge({
+      bin: "sid",
+      scopes,
+      run: async (argv) => {
+        calls.push(argv);
+        return JSON.stringify({ templates: [], argv });
+      },
+    });
+  }
+
+  it("a scoped token reads the tenant it is scoped to", async () => {
+    const calls = [];
+    const res = await call(scopedBridge(calls), "/templates?creator_sid=sid_creator-a", "GET", {
+      headers: { authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("sid_creator-a");
+  });
+
+  it("creator_sid spoofing is refused before the CLI runs and returns no data", async () => {
+    const calls = [];
+    const res = await call(scopedBridge(calls), "/templates?creator_sid=sid_creator-b", "GET", {
+      headers: { authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("not scoped to tenant sid_creator-b");
+    expect(calls).toHaveLength(0);
+    expect(res.body.templates).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain(TOKEN_A);
+  });
+
+  it("a token from another tenant is refused on a detail route too", async () => {
+    const calls = [];
+    const res = await call(
+      scopedBridge(calls),
+      "/templates/t1/provenance?creator_sid=sid_creator-b",
+      "GET",
+      { headers: { authorization: `Bearer ${TOKEN_A}` } },
+    );
+    expect(res.status).toBe(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("an unknown token is refused even when the tenant exists", async () => {
+    const res = await call(
+      scopedBridge(),
+      "/templates?creator_sid=sid_creator-a",
+      "GET",
+      { headers: { authorization: "Bearer not-a-scoped-token" } },
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("a write method on a read route is refused without touching the CLI", async () => {
+    const calls = [];
+    const res = await call(scopedBridge(calls), "/templates/t1?creator_sid=sid_creator-a", "POST", {
+      headers: { authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(res.status).toBe(405);
+    expect(res.body.error).toContain("GET only");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("an unscoped single token still reads every tenant (named gap, not a surprise)", async () => {
+    const calls = [];
+    const listener = createBridge({
+      bin: "sid",
+      token: "single-shared-token",
+      run: async (argv) => {
+        calls.push(argv);
+        return JSON.stringify({ templates: [] });
+      },
+    });
+    const res = await call(listener, "/templates?creator_sid=sid_creator-b", "GET", {
+      headers: { authorization: "Bearer single-shared-token" },
+    });
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a malformed scope map refuses to start instead of falling back", () => {
+    expect(() => parseScopes("{not json")).toThrow(/SID_BRIDGE_TOKEN_SCOPES must be JSON/);
+    expect(() => parseScopes(JSON.stringify({ "": ["sid_a"] }))).toThrow(/entry 1/);
+    expect(() => parseScopes(JSON.stringify({ tok: [] }))).toThrow(/at least one creator_sid/);
+    const err = (() => {
+      try {
+        parseScopes(JSON.stringify({ tok: [] }));
+      } catch (e) {
+        return e.message;
+      }
+      return "";
+    })();
+    expect(err).not.toContain("tok");
   });
 });

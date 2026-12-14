@@ -18,8 +18,28 @@ All requests carry the tenant scope. The web client sends it as a
 not prove a caller may read it. The bridge therefore refuses a non-loopback
 peer unless `SID_BRIDGE_TOKEN` is set and the request carries
 `Authorization: Bearer <token>` (constant-time compare, token never logged);
-with no token configured, only loopback callers are served. Real tenant
-authentication is an open decision (Phase 6) and is not invented here.
+with no token configured, only loopback callers are served.
+
+**Tenant scoping (added §13).** Set `SID_BRIDGE_TOKEN_SCOPES` to a JSON map of
+token → allowed `creator_sid` list and the assertion becomes an authorisation:
+
+```json
+{"<token-a>": ["sid_creator-a"], "<token-b>": ["sid_creator-b"]}
+```
+
+A scoped token may only read the tenants it lists; anything else is `403
+{"error":"token is not scoped to tenant <creator_sid>"}`, refused **before the
+CLI runs**, so no foreign data is fetched or returned. A malformed map refuses
+to start rather than falling back. With no map, one token still reads every
+tenant — that is the named gap, not a hidden one. Full tenant authentication
+(who a tenant is, not just which token) is still an open Phase 6 decision and
+is not invented here.
+
+**Rotation decision.** The bridge keeps **no** overlapping second token: it is
+a loopback dev surface with one shared secret, so rotation is
+restart-with-new-token. A grace window was considered and rejected because two
+live tokens double the surface for no tenant-level benefit here; the decision is
+recorded so it is a choice, not an omission.
 
 ## REST (read-only)
 

@@ -14,6 +14,18 @@
  * bearer token from SID_BRIDGE_TOKEN; without a configured token only
  * loopback callers are served (the documented local dev path). The token is
  * compared in constant time and never logged.
+ *
+ * Tenant scoping: set SID_BRIDGE_TOKEN_SCOPES to a JSON map of
+ * token -> allowed creator_sid list and the token stops being a claim of
+ * identity: creator_sid outside the list is refused (403) before the CLI runs.
+ * Scoped tokens are checked first; SID_BRIDGE_TOKEN is then ignored. With no
+ * scope map, a single token reads every tenant — named as a gap in
+ * docs/library-contract.md, not hidden here.
+ *
+ * Rotation: no overlapping second token. The bridge is a loopback dev surface
+ * with one shared secret; rotation is restart-with-new-token, and the decision
+ * (rather than a two-token window) is recorded in docs/library-contract.md so
+ * it is a choice, not an omission.
  */
 
 import http from "node:http";
@@ -59,6 +71,45 @@ function tokenMatches(expected, provided) {
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
+/**
+ * Parse `SID_BRIDGE_TOKEN_SCOPES`, a JSON map of token -> allowed creator_sid
+ * list. Fails closed: a malformed map stops the bridge from starting rather
+ * than quietly falling back to the unscoped single token.
+ */
+export function parseScopes(raw) {
+  if (raw === undefined || raw === null || raw === "") return {};
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      'SID_BRIDGE_TOKEN_SCOPES must be JSON: {"<token>": ["sid_creator-a", ...]}',
+    );
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("SID_BRIDGE_TOKEN_SCOPES must be a JSON object of token -> tenants");
+  }
+  const out = {};
+  let index = 0;
+  for (const [key, tenants] of Object.entries(data)) {
+    index += 1;
+    if (typeof key !== "string" || key.length === 0) {
+      throw new Error(`SID_BRIDGE_TOKEN_SCOPES entry ${index} has an empty token`);
+    }
+    if (
+      !Array.isArray(tenants) ||
+      tenants.length === 0 ||
+      !tenants.every((t) => typeof t === "string" && t.length > 0)
+    ) {
+      throw new Error(
+        `SID_BRIDGE_TOKEN_SCOPES entry ${index} must list at least one creator_sid`,
+      );
+    }
+    out[key] = tenants.slice();
+  }
+  return out;
+}
+
 function send(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -79,17 +130,34 @@ export function createBridge(opts = {}) {
   const bin = opts.bin ?? process.env.SID_CLI_BIN ?? defaultBin;
   const run = opts.run ?? defaultRun(bin);
   const token = opts.token ?? process.env.SID_BRIDGE_TOKEN ?? "";
+  // Optional tenant scopes: { "<token>": ["sid_creator-a", ...] }. When set, a
+  // token may only name the tenants it lists, so creator_sid stops being an
+  // assertion and becomes an authorisation. Unset = the documented single-token
+  // behaviour (any holder reads any tenant), which the authz map names as a gap.
+  const scopes = opts.scopes ?? parseScopes(process.env.SID_BRIDGE_TOKEN_SCOPES);
+  const scopedTokens = Object.keys(scopes);
 
   return async (req, res) => {
     try {
-      // Access control first: creator_sid is an asserted tenant, so an
+      // Access control first: creator_sid selects the tenant, so an
       // unauthenticated remote caller could read another tenant's library.
       const auth = req.headers?.authorization;
       const provided =
         typeof auth === "string" && auth.startsWith("Bearer ")
           ? auth.slice("Bearer ".length).trim()
           : "";
-      if (token) {
+
+      let allowedTenants = null;
+      if (scopedTokens.length > 0) {
+        const match = scopedTokens.find((candidate) => tokenMatches(candidate, provided));
+        if (!match) {
+          send(res, 401, {
+            error: "unauthorized: a bridge bearer token is required",
+          });
+          return;
+        }
+        allowedTenants = scopes[match];
+      } else if (token) {
         if (!tokenMatches(token, provided)) {
           send(res, 401, {
             error: "unauthorized: a bridge bearer token is required",
@@ -112,6 +180,14 @@ export function createBridge(opts = {}) {
       const creatorSid = url.searchParams.get("creator_sid");
       if (!creatorSid) {
         send(res, 400, { error: "creator_sid is required" });
+        return;
+      }
+      // A scoped token may only read the tenants it lists. Refused before the
+      // CLI runs, so no foreign data is fetched or returned.
+      if (allowedTenants && !allowedTenants.includes(creatorSid)) {
+        send(res, 403, {
+          error: `token is not scoped to tenant ${creatorSid}`,
+        });
         return;
       }
 
@@ -181,11 +257,15 @@ const isMain =
 if (isMain) {
   const port = Number(process.env.PORT ?? 8787);
   const server = http.createServer(createBridge());
+  const scopes = parseScopes(process.env.SID_BRIDGE_TOKEN_SCOPES);
   const tokenConfigured = Boolean(process.env.SID_BRIDGE_TOKEN);
+  const scoped = Object.keys(scopes).length;
   server.listen(port, "127.0.0.1", () => {
     process.stdout.write(
       `library bridge listening on http://127.0.0.1:${port} ` +
-        `(remote callers ${tokenConfigured ? "require a bearer token" : "refused: no SID_BRIDGE_TOKEN set"})\n`,
+        (scoped
+          ? `(${scoped} scoped token(s), tenant binding enforced)\n`
+          : `(remote callers ${tokenConfigured ? "require a bearer token" : "refused: no SID_BRIDGE_TOKEN set"})\n`),
     );
   });
 }
